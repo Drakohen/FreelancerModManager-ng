@@ -36,6 +36,7 @@ CIGRegistry::CIGRegistry(HKEY RootKey, LPCTSTR FirstSubKey)
 	for (int i=0;i<100;i++)
 		key[i] = NULL;
 	CurPos = 0;
+	WriteAccess = true;
 
 	RegOpenKeyEx(RootKey,FirstSubKey,NULL,KEY_READ | KEY_WRITE,&key[CurPos]);
 }
@@ -173,6 +174,7 @@ CIGRegistry::CIGRegistry(HKEY RootKey, CString FirstSubKey, bool WriteAccess)
 	for (int i=0;i<100;i++)
 		key[i] = NULL;
 	CurPos = 0;
+	this->WriteAccess = WriteAccess;
 
 	DWORD access = (WriteAccess) ? (KEY_READ | KEY_WRITE) : KEY_READ;
 	RegOpenKeyEx(RootKey,FirstSubKey,NULL,access,&key[CurPos]);
@@ -180,7 +182,8 @@ CIGRegistry::CIGRegistry(HKEY RootKey, CString FirstSubKey, bool WriteAccess)
 
 bool CIGRegistry::DownLevel(CString SubKey,bool Create)
 {
-	LONG RetVal = RegOpenKeyEx(key[CurPos],SubKey,NULL,KEY_READ | KEY_WRITE,&key[CurPos+1]);
+	DWORD access = WriteAccess ? (KEY_READ | KEY_WRITE) : KEY_READ;
+	LONG RetVal = RegOpenKeyEx(key[CurPos],SubKey,NULL,access,&key[CurPos+1]);
 
 	if (RetVal == ERROR_SUCCESS)
 	{
@@ -188,7 +191,7 @@ bool CIGRegistry::DownLevel(CString SubKey,bool Create)
 		return true;
 	}
 
-	if (Create)
+	if (Create && WriteAccess)
 	{
 		return CreateKey(SubKey);
 	}
@@ -397,8 +400,10 @@ bool CIGRegistry::WriteStringArray(CString ValueName, const CStringArray &Value)
 
 bool CIGRegistry::KeyExists(CString KeyName)
 {
-	LONG RetVal = RegOpenKeyEx(key[CurPos],KeyName,NULL,KEY_READ | KEY_WRITE,&key[CurPos+1]);
-	RegCloseKey(key[CurPos+1]);
+	HKEY subkey = NULL;
+	LONG RetVal = RegOpenKeyEx(key[CurPos],KeyName,NULL,KEY_READ,&subkey);
+	if (RetVal == ERROR_SUCCESS)
+		RegCloseKey(subkey);
 
 	return (RetVal == ERROR_SUCCESS);
 }

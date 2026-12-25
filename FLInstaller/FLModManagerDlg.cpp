@@ -1,7 +1,7 @@
 // FLModManagerDlg.cpp : implementation file
 //
 // Freelancer Mod Manager
-// Copyright (C) 2003-2011 Matthew Lieder, Kevin 'Crazy' Köllner, Jason Hood
+// Copyright (C) 2003-2011 Matthew Lieder, Kevin 'Crazy' Kï¿½llner, Jason Hood
 // 
 // This program is free software; you can redistribute it and/or
 // modify it under the terms of the GNU General Public License
@@ -38,6 +38,78 @@
 CFLModManagerDlg *theDlg;
 
 bool ErrorLoading = false;
+
+static bool MigrateLegacyActivationState()
+{
+	HKEY legacyKey = NULL;
+	LONG result = RegOpenKeyEx(HKEY_LOCAL_MACHINE,
+		"Software\\Freelancer Mod Manager\\Activated", 0, KEY_READ, &legacyKey);
+	if (result == ERROR_FILE_NOT_FOUND)
+		return true;
+	if (result != ERROR_SUCCESS)
+		return false;
+
+	HKEY userRoot = NULL;
+	result = RegCreateKeyEx(HKEY_CURRENT_USER, "Software\\Freelancer Mod Manager",
+		0, NULL, REG_OPTION_NON_VOLATILE, KEY_READ | KEY_WRITE, NULL, &userRoot, NULL);
+	if (result != ERROR_SUCCESS)
+	{
+		RegCloseKey(legacyKey);
+		return false;
+	}
+
+	HKEY userKey = NULL;
+	result = RegOpenKeyEx(userRoot, "Activated", 0, KEY_READ, &userKey);
+	if (result == ERROR_FILE_NOT_FOUND)
+	{
+		result = RegCreateKeyEx(userRoot, "Activated", 0, NULL, REG_OPTION_NON_VOLATILE,
+			KEY_READ | KEY_WRITE, NULL, &userKey, NULL);
+		if (result == ERROR_SUCCESS)
+		{
+			DWORD valueCount = 0;
+			DWORD maxValueNameLength = 0;
+			DWORD maxValueDataSize = 0;
+			result = RegQueryInfoKey(legacyKey, NULL, NULL, NULL, NULL, NULL, NULL,
+				&valueCount, &maxValueNameLength, &maxValueDataSize, NULL, NULL);
+			std::vector<TCHAR> valueName(maxValueNameLength + 1);
+			std::vector<BYTE> valueData(maxValueDataSize);
+			BYTE emptyData = 0;
+			for (DWORD i = 0; result == ERROR_SUCCESS && i < valueCount; ++i)
+			{
+				DWORD nameLength = maxValueNameLength + 1;
+				DWORD dataLength = maxValueDataSize;
+				DWORD type = 0;
+				result = RegEnumValue(legacyKey, i, &valueName[0], &nameLength, NULL,
+					&type, valueData.empty() ? &emptyData : &valueData[0], &dataLength);
+				if (result == ERROR_SUCCESS)
+				{
+					result = RegSetValueEx(userKey, &valueName[0], 0, type,
+						valueData.empty() ? &emptyData : &valueData[0], dataLength);
+				}
+			}
+		}
+	}
+
+	if (userKey)
+		RegCloseKey(userKey);
+	RegCloseKey(userRoot);
+	RegCloseKey(legacyKey);
+	return result == ERROR_SUCCESS;
+}
+
+static void ReadBoolSetting(CIGRegistry& userReg, CIGRegistry& legacyReg,
+	bool legacySettingsAvailable, CString name, bool* value)
+{
+	if (!userReg.ReadBool(name, value) && legacySettingsAvailable)
+		legacyReg.ReadBool(name, value);
+}
+
+static void ReadStringSetting(CIGRegistry& userReg, CIGRegistry& legacyReg,
+	bool legacySettingsAvailable, CString name, CString& value)
+{
+	if (!userReg.ReadString(name, value) && legacySettingsAvailable)
+		legacyReg.ReadString(name, value);
+}
 
 class CMySplashWnd : public CSplashWnd
 {
@@ -155,25 +227,26 @@ CFLModManagerDlg::CFLModManagerDlg(CWnd* pParent /*=NULL*/)
 
 CFLModManagerDlg::~CFLModManagerDlg()
 {
-	CIGRegistry *myReg = new CIGRegistry();
-	myReg->DownLevel("Freelancer Mod Manager",true);
-	myReg->WriteBool("ShowSplash",ShowSplash);
-	myReg->WriteBool("CloseFLMM",CloseFLMM);
-	myReg->WriteBool("MakeFilesReadOnly",MakeFilesReadOnly);
-	myReg->WriteBool("MoveSavedGames",MoveSGs);
-	myReg->WriteBool("EnableSaveRestore",bEnableSaveRestore);
-	myReg->WriteBool("EnableModCaching",bEnableModCaching);
-	myReg->WriteBool("EnableLinking",bEnableLinking);
-	myReg->WriteBool("AutoCheckforUpdates",bAutoCheckforUpdates);
-	myReg->WriteBool("UseNewListserver",bUseNewListserver);
-	myReg->WriteString("FLDir",Directory);
-	myReg->WriteString("User#2SGfolder",SavedGameDirs[1]);
-	myReg->WriteString("User#3SGfolder",SavedGameDirs[2]);
-	myReg->WriteDWORD("DMColor",DMColor);
-	myReg->WriteDWORD("AMColor",AMColor);
-	myReg->WriteDWORD("IMColor",IMColor);
-	myReg->WriteDWORD("PMColor",PMColor);
-	delete myReg;
+	CIGRegistry myReg(HKEY_CURRENT_USER, "Software");
+	if (myReg.DownLevel("Freelancer Mod Manager", true))
+	{
+		myReg.WriteBool("ShowSplash",ShowSplash);
+		myReg.WriteBool("CloseFLMM",CloseFLMM);
+		myReg.WriteBool("MakeFilesReadOnly",MakeFilesReadOnly);
+		myReg.WriteBool("MoveSavedGames",MoveSGs);
+		myReg.WriteBool("EnableSaveRestore",bEnableSaveRestore);
+		myReg.WriteBool("EnableModCaching",bEnableModCaching);
+		myReg.WriteBool("EnableLinking",bEnableLinking);
+		myReg.WriteBool("AutoCheckforUpdates",bAutoCheckforUpdates);
+		myReg.WriteBool("UseNewListserver",bUseNewListserver);
+		myReg.WriteString("FLDir",Directory);
+		myReg.WriteString("User#2SGfolder",SavedGameDirs[1]);
+		myReg.WriteString("User#3SGfolder",SavedGameDirs[2]);
+		myReg.WriteDWORD("DMColor",DMColor);
+		myReg.WriteDWORD("AMColor",AMColor);
+		myReg.WriteDWORD("IMColor",IMColor);
+		myReg.WriteDWORD("PMColor",PMColor);
+	}
 
 	for (int i=0;i<ModScript.GetCount();i++)
 		delete ModScript[i];
@@ -305,47 +378,57 @@ BOOL CFLModManagerDlg::OnInitDialog()
 	AddAnchor(IDC_DESCRIPTION,TOP_LEFT,MIDDLE_LEFT);
 	AddAnchor(IDC_VIEWREADME,MIDDLE_LEFT);
 
-	CIGRegistry *myReg = new CIGRegistry(HKEY_LOCAL_MACHINE,"Software",false);
-	if (!myReg->DownLevel("Freelancer Mod Manager",true))
+	CIGRegistry userReg(HKEY_CURRENT_USER, "Software");
+	CIGRegistry legacyReg(HKEY_LOCAL_MACHINE, "Software", false);
+	bool userSettingsAvailable = userReg.DownLevel("Freelancer Mod Manager", true);
+	bool legacySettingsAvailable = legacyReg.DownLevel("Freelancer Mod Manager");
+	if (!userSettingsAvailable)
 	{
-		AfxMessageBox("Unable to access/create 'HKLM\\Software\\Freelancer Mod Manager'!\nPossibly you're on a limited NT account that doesn't have permission to access HKLM?",NULL, MB_ICONERROR);
+		AfxMessageBox("Unable to access/create 'HKCU\\Software\\Freelancer Mod Manager'.",NULL, MB_ICONERROR);
 		EndDialog(1);
 		return TRUE;
 	}
 
-	myReg->ReadBool("ShowSplash",&ShowSplash);
-	myReg->ReadBool("CloseFLMM",&CloseFLMM);
-	myReg->ReadBool("MakeFilesReadOnly",&MakeFilesReadOnly);
-	myReg->ReadBool("MoveSavedGames",&MoveSGs);
-	myReg->ReadBool("EnableSaveRestore",&bEnableSaveRestore);
-	myReg->ReadBool("EnableModCaching",&bEnableModCaching);
-	myReg->ReadBool("EnableLinking",&bEnableLinking);
-	myReg->ReadBool("AutoCheckforUpdates",&bAutoCheckforUpdates);
-	myReg->ReadBool("UseNewListserver",&bUseNewListserver);
-	myReg->ReadString("FLDir",Directory);
-	myReg->ReadString("User#2SGfolder",SavedGameDirs[1]);
-	myReg->ReadString("User#3SGfolder",SavedGameDirs[2]);
-	if (!myReg->ReadDWORD("DMColor",&DMColor))
+	ReadBoolSetting(userReg, legacyReg, legacySettingsAvailable, "ShowSplash", &ShowSplash);
+	ReadBoolSetting(userReg, legacyReg, legacySettingsAvailable, "CloseFLMM", &CloseFLMM);
+	ReadBoolSetting(userReg, legacyReg, legacySettingsAvailable, "MakeFilesReadOnly", &MakeFilesReadOnly);
+	ReadBoolSetting(userReg, legacyReg, legacySettingsAvailable, "MoveSavedGames", &MoveSGs);
+	ReadBoolSetting(userReg, legacyReg, legacySettingsAvailable, "EnableSaveRestore", &bEnableSaveRestore);
+	ReadBoolSetting(userReg, legacyReg, legacySettingsAvailable, "EnableModCaching", &bEnableModCaching);
+	ReadBoolSetting(userReg, legacyReg, legacySettingsAvailable, "EnableLinking", &bEnableLinking);
+	ReadBoolSetting(userReg, legacyReg, legacySettingsAvailable, "AutoCheckforUpdates", &bAutoCheckforUpdates);
+	ReadBoolSetting(userReg, legacyReg, legacySettingsAvailable, "UseNewListserver", &bUseNewListserver);
+	ReadStringSetting(userReg, legacyReg, legacySettingsAvailable, "FLDir", Directory);
+	ReadStringSetting(userReg, legacyReg, legacySettingsAvailable, "User#2SGfolder", SavedGameDirs[1]);
+	ReadStringSetting(userReg, legacyReg, legacySettingsAvailable, "User#3SGfolder", SavedGameDirs[2]);
+	if (!userReg.ReadDWORD("DMColor",&DMColor) &&
+		(!legacySettingsAvailable || !legacyReg.ReadDWORD("DMColor",&DMColor)))
 		DMColor = RGB(0,0,0);
-	if (!myReg->ReadDWORD("AMColor",&AMColor))
+	if (!userReg.ReadDWORD("AMColor",&AMColor) &&
+		(!legacySettingsAvailable || !legacyReg.ReadDWORD("AMColor",&AMColor)))
 		AMColor = RGB(0,128,64);
-	if (!myReg->ReadDWORD("IMColor",&IMColor))
+	if (!userReg.ReadDWORD("IMColor",&IMColor) &&
+		(!legacySettingsAvailable || !legacyReg.ReadDWORD("IMColor",&IMColor)))
 		IMColor = RGB(255,0,0);
-	if (!myReg->ReadDWORD("PMColor",&PMColor))
+	if (!userReg.ReadDWORD("PMColor",&PMColor) &&
+		(!legacySettingsAvailable || !legacyReg.ReadDWORD("PMColor",&PMColor)))
 		PMColor = RGB(255,128,0);
 
 	if (Directory.IsEmpty())
 	{
-		myReg->UpLevel();
-		if (myReg->DownLevel("Microsoft\\Microsoft Games"))
+		CIGRegistry gameReg(HKEY_LOCAL_MACHINE, "Software", false);
+		if (gameReg.DownLevel("Microsoft\\Microsoft Games"))
 		{
-			if (myReg->DownLevel("Freelancer\\1.0") || myReg->DownLevel("Freelancer Trial\\1.0"))
+			if (gameReg.DownLevel("Freelancer\\1.0") || gameReg.DownLevel("Freelancer Trial\\1.0"))
 			{
-				myReg->ReadString("AppPath",Directory);
+				gameReg.ReadString("AppPath",Directory);
 			}
 		}
 	}
-	delete myReg;
+
+	if (!MigrateLegacyActivationState())
+		AfxMessageBox("Could not migrate the previous activated-mod registry data. "
+			"Some mod activation states may need to be restored manually.", NULL, MB_ICONWARNING);
 
 	if (!ValidateFLDir(true))
 	{
@@ -535,17 +618,17 @@ UINT CFLModManagerDlg::ModProcessingThread( LPVOID pParam )
 	if (pDlg->ModScript[CurSel]->Activated)
 	{
 		CStringArray activeNames;
-		CIGRegistry myReg(HKEY_LOCAL_MACHINE,"Software",false);
+		CIGRegistry myReg(HKEY_CURRENT_USER,"Software",false);
 		if (!myReg.DownLevel("Freelancer Mod Manager\\Activated") || !myReg.ReadStringArray("Order", activeNames))
 		{
-			AfxMessageBox("Could not find list of activated mods!\nHKLM\\Software\\Freelancer Mod Manager\\Activated\\Order", MB_ICONEXCLAMATION);
+			AfxMessageBox("Could not find list of activated mods!\nHKCU\\Software\\Freelancer Mod Manager\\Activated\\Order", MB_ICONEXCLAMATION);
 			pDlg->bModProcessingThreadActive = false;
 			return 0;
 		}
 		int index = 0;
 		if (!CModScript::FileSearch(pDlg->ModScript[CurSel]->ScriptDirTitle, activeNames, index))
 		{
-			AfxMessageBox("Could not find '" + pDlg->ModScript[CurSel]->ScriptDirTitle + "' in list of activated mods!\nHKLM\\Software\\Freelancer Mod Manager\\Activated\\Order", MB_ICONEXCLAMATION);
+			AfxMessageBox("Could not find '" + pDlg->ModScript[CurSel]->ScriptDirTitle + "' in list of activated mods!\nHKCU\\Software\\Freelancer Mod Manager\\Activated\\Order", MB_ICONEXCLAMATION);
 			pDlg->bModProcessingThreadActive = false;
 			return 0;
 		}

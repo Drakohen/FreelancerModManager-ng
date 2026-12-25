@@ -69,6 +69,7 @@ public:
 private:
 	HKEY	key[100];
 	int		CurPos;
+	bool	WriteAccess;
 
 };
 
