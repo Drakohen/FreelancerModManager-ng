@@ -31,6 +31,8 @@ This will produce the `FLInstaller.exe` file in `FLInstaller/Release` or `FLInst
 
 Compiling for the `x64` solution platform is not possible at this time due to dependencies on legacy MFC code.
 
+The application runs with the current user's permissions and stores its settings under `HKEY_CURRENT_USER`. Existing settings in `HKEY_LOCAL_MACHINE` are read for compatibility. Mod activation still modifies files in the Freelancer installation, so the current user must have write access to that directory.
+
 ## License
 
 FLInstaller, the main project of Freelancer Mod Manager, is licensed under the [GNU General Public License version 2](https://opensource.org/license/gpl-2.0).
